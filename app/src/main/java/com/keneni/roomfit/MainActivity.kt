@@ -179,7 +179,7 @@ class MainActivity : Activity() {
             if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) action?.invoke()
             else {
                 toast("Camera permission is off. Manual tools still work.")
-                showHome()
+                showBedForm()
             }
         }
     }
@@ -195,7 +195,7 @@ class MainActivity : Activity() {
             background = rounded(slate, 32); elevation = dp(4).toFloat()
             setPadding(dp(24), dp(16), dp(24), dp(16))
         }
-        hero.addView(txt("3", 64f, Color.WHITE))
+        hero.addView(txt("4", 64f, Color.WHITE))
         val heroText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, 0, 0)
         }
@@ -237,7 +237,7 @@ class MainActivity : Activity() {
         tool("📏  Measure", "Tap two points with the camera. See the distance.", true) {
             withCamera { showMeasure() }
         }
-        tool("🛏  Bed / Furniture Fit", "Will it fit in the corner? See space left.", false) { showPlaceholder("Bed / Furniture Fit", 4) }
+        tool("🛏  Bed / Furniture Fit", "Will it fit in the corner? See space left.", false) { showBedForm() }
         tool("🎨  Paint Colour", "Live camera wall preview, or use a photo.", false) {
             showPlaceholder("Paint Colour", 5)
         }
@@ -463,4 +463,200 @@ class MainActivity : Activity() {
         refresh()
     }
 
+    // ---------- bed / furniture fit ----------
+    private fun fitText(roomL: Double, roomW: Double, itemL: Double, itemW: Double): String {
+        val r = Geometry.fit(roomL, roomW, itemL, itemW)
+        return if (!r.fits) {
+            "✗ Does not fit\nRoom ${fmt(roomL)} × ${fmt(roomW)} · Item ${fmt(itemL)} × ${fmt(itemW)}\n" +
+            "Try a smaller size, or check the room measurement again."
+        } else {
+            "✓ Fits — ${r.bestOrientation}\n" +
+            "Space left: ${fmt(max(0.0, r.remainingLength))} × ${fmt(max(0.0, r.remainingWidth))} around it\n" +
+            "Widest walkway: ${fmt(r.widestWalkway)}" +
+            (if (r.tight) "\n⚠ Tight: less than 60 cm walkway. Door swing may be blocked." else "") +
+            "\nFloor area left: ${Geometry.formatArea(r.remainingArea, store.unit)} of ${Geometry.formatArea(r.roomArea, store.unit)}"
+        }
+    }
+
+    private fun showBedForm() {
+        val page = column()
+        page.addView(header("Bed / Furniture Fit",
+            "Enter sizes in ${store.unit}. This calculator works with or without AR."))
+        gap(page)
+        val c = card()
+        val (roomLBox, roomLField) = input("Room length (${store.unit})", Geometry.toDisplay(store.roomLength, store.unit))
+        val (roomWBox, roomWField) = input("Room width (${store.unit})", Geometry.toDisplay(store.roomWidth, store.unit))
+        val (bedLBox, bedLField) = input("Bed / item length (${store.unit})", Geometry.toDisplay(2.0, store.unit))
+        val (bedWBox, bedWField) = input("Bed / item width (${store.unit})", Geometry.toDisplay(1.6, store.unit))
+        c.addView(row(roomLBox, roomWBox))
+        c.addView(row(bedLBox, bedWBox))
+        val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Single" to (1.9 to 0.9), "Double" to (1.9 to 1.4),
+               "Queen" to (2.0 to 1.6), "King" to (2.0 to 1.8)).forEach { (name, size) ->
+            presets.addView(btn(name) {
+                bedLField.setText(Geometry.toDisplay(size.first, store.unit))
+                bedWField.setText(Geometry.toDisplay(size.second, store.unit))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(6), dp(4), dp(6)) })
+        }
+        c.addView(HorizontalScrollView(this).apply { addView(presets) })
+        val result = txt("Tap Check fit.", 17f, slate)
+        fun readSizes(): DoubleArray? {
+            val rl = Geometry.parseToMetres(roomLField.text.toString(), store.unit)
+            val rw = Geometry.parseToMetres(roomWField.text.toString(), store.unit)
+            val bl = Geometry.parseToMetres(bedLField.text.toString(), store.unit)
+            val bw = Geometry.parseToMetres(bedWField.text.toString(), store.unit)
+            if (rl == null || rw == null || bl == null || bw == null) {
+                toast("Please enter all sizes as numbers above zero."); return null
+            }
+            store.roomLength = rl; store.roomWidth = rw
+            return doubleArrayOf(rl, rw, bl, bw)
+        }
+        c.addView(btn("Check fit", true) {
+            val s = readSizes() ?: return@btn
+            result.text = fitText(s[0], s[1], s[2], s[3])
+            result.setTextColor(if (Geometry.fit(s[0], s[1], s[2], s[3]).fits) green else red)
+        })
+        c.addView(result.apply { setPadding(0, dp(12), 0, dp(8)) })
+        c.addView(row(
+            btn("Show on floor (AR)") {
+                val s = readSizes() ?: return@btn
+                withCamera { showBedAr(s[0], s[1], s[2], s[3]) }
+            },
+            btn("2D plan") {
+                val s = readSizes() ?: return@btn
+                showBedManual(s[0], s[1], s[2], s[3])
+            }
+        ))
+        c.addView(btn("Save this fit check") {
+            val s = readSizes() ?: return@btn
+            askTitle("Bed fit ${fmt(s[2])} × ${fmt(s[3])}") { title ->
+                store.add("fit", title, fitText(s[0], s[1], s[2], s[3]))
+            }
+        })
+        page.addView(c)
+        gap(page)
+        page.addView(txt(
+            "Geometric fit is not the same as comfortable use. Keep walking space, " +
+            "check the door can open, and measure the corner twice.", 13f, muted))
+        setScreen(ScrollView(this).apply { addView(page); setBackgroundColor(bg) })
+    }
+
+    private fun showBedAr(roomL: Double, roomW: Double, itemL: Double, itemW: Double) {
+        var center: Vec3? = null
+        var angle = 0.0
+        var length = itemL; var width = itemW
+        lateinit var ui: ArUi
+        fun refresh() {
+            val c = center
+            ui.ar.scene = if (c == null) ArScene() else ArScene(
+                points = listOf(c),
+                polygons = listOf(ArPoly(
+                    Geometry.floorRectangle(c, length, width, angle),
+                    floatArrayOf(0.24f, 0.49f, 0.70f, 0.45f)))
+            )
+            val fit = Geometry.fit(roomL, roomW, length, width)
+            ui.result.text = if (c == null) "Tap the floor centre"
+                else if (fit.fits) "✓ Fits · walkway ${fmt(fit.widestWalkway)}"
+                else "✗ Does not fit"
+            ui.result.textSize = 26f
+            ui.result.setTextColor(if (c != null && !fit.fits) red else slate)
+        }
+        ui = arScaffold("Bed Fit on Floor", onHit = { point, _, planeType ->
+            center = point
+            ui.status.text = if (planeType.contains("VERTICAL"))
+                "That looks like a wall. Tap the floor for the bed rectangle."
+            else "Bed rectangle placed. Tap another floor point to move it."
+            refresh()
+        })
+        ui.status.text = "Room ${fmt(roomL)} × ${fmt(roomW)} · Bed ${fmt(itemL)} × ${fmt(itemW)}. Tap the floor."
+        ui.controls.addView(txt("Calculation uses the room size you entered. Rectangle shows the bed size on the floor.", 13f, slateSoft))
+        ui.controls.addView(row(
+            btn("⟲ Rotate") { angle -= 15.0; refresh() },
+            btn("Rotate ⟳") { angle += 15.0; refresh() },
+            btn("Swap L/W") { val t = length; length = width; width = t; refresh() }
+        ))
+        ui.controls.addView(row(
+            btn("Back to sizes") { showBedForm() },
+            btn("Save layout", true) {
+                askTitle("Bed layout ${fmt(length)} × ${fmt(width)}") { title ->
+                    store.add("fit", title,
+                        fitText(roomL, roomW, length, width) +
+                        "\nAngle ${angle.toInt()}°. AR position must be re-tapped after reopening; " +
+                        "the app does not promise the rectangle returns to the exact same spot.")
+                }
+            },
+            btn("Photo") {
+                captureArPhoto(ui.ar) { path ->
+                    askTitle("Bed on floor photo") { title ->
+                        store.add("fit", title, fitText(roomL, roomW, length, width), path)
+                    }
+                }
+            }
+        ))
+        refresh()
+    }
+
+    private fun showBedManual(roomL: Double, roomW: Double, itemL: Double, itemW: Double) {
+        val page = column()
+        page.addView(header("2D Room Plan", "Manual mode — no AR needed. Top view of the room."))
+        gap(page)
+        val c = card()
+        val plan = RoomPlanView(this, roomL, roomW, itemL, itemW)
+        c.addView(plan, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(340)))
+        c.addView(txt(fitText(roomL, roomW, itemL, itemW), 16f, slate))
+        c.addView(row(
+            btn("Back to sizes") { showBedForm() },
+            btn("Save", true) {
+                askTitle("2D bed plan") { title ->
+                    store.add("fit", title, fitText(roomL, roomW, itemL, itemW))
+                }
+            }
+        ))
+        page.addView(c)
+        setScreen(ScrollView(this).apply { addView(page); setBackgroundColor(bg) })
+    }
+
 }
+/** Top-view 2D room plan for manual mode. */
+class RoomPlanView(
+    context: android.content.Context,
+    private val roomL: Double, private val roomW: Double,
+    private val itemL: Double, private val itemW: Double
+) : View(context) {
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val fit = Geometry.fit(roomL, roomW, itemL, itemW)
+        val pad = 36f
+        val scale = min((width - pad * 2) / roomL.toFloat(), (height - pad * 2) / roomW.toFloat())
+        val rw = roomL.toFloat() * scale; val rh = roomW.toFloat() * scale
+        val left = (width - rw) / 2; val top = (height - rh) / 2
+        val roomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#EEF4F7"); style = Paint.Style.FILL
+        }
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#24465E"); style = Paint.Style.STROKE; strokeWidth = 5f
+        }
+        canvas.drawRoundRect(RectF(left, top, left + rw, top + rh), 18f, 18f, roomPaint)
+        canvas.drawRoundRect(RectF(left, top, left + rw, top + rh), 18f, 18f, border)
+        val useRotated = fit.bestOrientation.startsWith("Turn")
+        val il = (if (useRotated) itemW else itemL).toFloat() * scale
+        val iw = (if (useRotated) itemL else itemW).toFloat() * scale
+        val bedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (fit.fits) Color.parseColor("#7FB2D9") else Color.parseColor("#E0A49A")
+            style = Paint.Style.FILL
+        }
+        // Bed in the corner, as Keneni asked: corner fit first.
+        canvas.drawRoundRect(RectF(left + 6, top + 6, left + 6 + min(il, rw - 12), top + 6 + min(iw, rh - 12)),
+            14f, 14f, bedPaint)
+        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#173042"); textSize = 34f; typeface = Typeface.DEFAULT_BOLD
+        }
+        canvas.drawText("BED", left + 24, top + 52, label)
+        val small = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#5B7183"); textSize = 28f
+        }
+        canvas.drawText("Room ${"%.2f".format(roomL)} × ${"%.2f".format(roomW)} m", left, top + rh + 34, small)
+    }
+}
+
