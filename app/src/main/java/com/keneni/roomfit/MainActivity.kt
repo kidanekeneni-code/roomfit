@@ -50,7 +50,7 @@ class MainActivity : Activity() {
     private var currentAr: ArView? = null
     private var onHome = true
     private var pendingCameraAction: (() -> Unit)? = null
-    private var manualPaintView: View? = null
+    private var manualPaintView: PhotoPaintView? = null
 
     private val bg = Color.parseColor("#DCE8EE")
     private val cardWhite = Color.parseColor("#FFFFFF")
@@ -195,7 +195,7 @@ class MainActivity : Activity() {
             background = rounded(slate, 32); elevation = dp(4).toFloat()
             setPadding(dp(24), dp(16), dp(24), dp(16))
         }
-        hero.addView(txt("4", 64f, Color.WHITE))
+        hero.addView(txt("5", 64f, Color.WHITE))
         val heroText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, 0, 0)
         }
@@ -239,7 +239,7 @@ class MainActivity : Activity() {
         }
         tool("🛏  Bed / Furniture Fit", "Will it fit in the corner? See space left.", false) { showBedForm() }
         tool("🎨  Paint Colour", "Live camera wall preview, or use a photo.", false) {
-            showPlaceholder("Paint Colour", 5)
+            withCamera { showPaintAr() }
         }
         tool("💾  Saved", "Saved items come in Phase 7.", false) { showPlaceholder("Saved", 7) }
 
@@ -617,6 +617,167 @@ class MainActivity : Activity() {
         setScreen(ScrollView(this).apply { addView(page); setBackgroundColor(bg) })
     }
 
+    // ---------- paint ----------
+    private fun showPaintAr() {
+        val corners = mutableListOf<Vec3>()
+        var colorName = paintColors[2].first
+        var colorHex = paintColors[2].second
+        var alpha = 0.55f
+        lateinit var ui: ArUi
+        fun argb(): FloatArray {
+            val c = Color.parseColor(colorHex)
+            return floatArrayOf(Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f, alpha)
+        }
+        fun refresh() {
+            ui.ar.scene = ArScene(
+                points = corners.toList(),
+                lines = if (corners.size > 1) corners.zipWithNext { a, b -> a to b } else emptyList(),
+                polygons = if (corners.size >= 3) listOf(ArPoly(corners.toList(), argb())) else emptyList()
+            )
+            ui.result.text = when (corners.size) {
+                0 -> "Tap wall corner 1"
+                1 -> "Tap corner 2"
+                2 -> "Tap corner 3"
+                3 -> "Tap corner 4"
+                else -> colorName
+            }
+            ui.result.textSize = 28f
+        }
+        ui = arScaffold("Paint Colour", onHit = { point, _, planeType ->
+            if (corners.size >= 4) {
+                ui.status.text = "Wall marked. Choose a colour, or Clear to mark again."
+                return@arScaffold
+            }
+            corners.add(point)
+            ui.status.text = when {
+                corners.size < 4 -> "Corner ${corners.size} set. Tap the next corner, going around the wall."
+                planeType.contains("HORIZONTAL") -> "Wall marked, but that point looked like floor. Clear and tap wall corners."
+                else -> "Wall marked ✓ Choose a colour. Windows/doors inside the shape will also be tinted in v1."
+            }
+            refresh()
+        })
+        ui.status.text = "Tap the 4 wall corners in order, going around the wall."
+        val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        paintColors.forEach { (name, hex) ->
+            val swatch = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL; setColor(Color.parseColor(hex))
+                    setStroke(dp(2), slate)
+                }
+                contentDescription = name
+                setOnClickListener {
+                    colorName = name; colorHex = hex
+                    ui.status.text = "$name selected. Screen colour is a preview only."
+                    refresh()
+                }
+            }
+            colorRow.addView(swatch, LinearLayout.LayoutParams(dp(46), dp(46))
+                .apply { setMargins(dp(5), dp(8), dp(5), dp(8)) })
+        }
+        ui.controls.addView(HorizontalScrollView(this).apply { addView(colorRow) })
+        ui.controls.addView(txt("Colour strength", 13f, muted, true))
+        ui.controls.addView(SeekBar(this).apply {
+            max = 85; progress = 55
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    alpha = (value.coerceIn(10, 85)) / 100f; refresh()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        })
+        ui.controls.addView(row(
+            btn("Undo") { if (corners.isNotEmpty()) corners.removeAt(corners.size - 1); refresh() },
+            btn("Clear") { corners.clear(); refresh() },
+            btn("Photo mode") { showPaintManual() }
+        ))
+        ui.controls.addView(row(
+            btn("Save colour", true) {
+                askTitle("Paint: $colorName") { title ->
+                    store.add("paint", title,
+                        "$colorName ($colorHex), strength ${(alpha * 100).toInt()}%. " +
+                        "Preview only — real paint looks different in real light.")
+                }
+            },
+            btn("Save photo") {
+                captureArPhoto(ui.ar) { path ->
+                    askTitle("Paint preview: $colorName") { title ->
+                        store.add("paint", title, "$colorName ($colorHex) live preview photo.", path)
+                    }
+                }
+            }
+        ))
+        refresh()
+    }
+
+    private fun showPaintManual() {
+        val page = column()
+        page.addView(header("Paint on a Photo",
+            "Manual mode. Pick a room photo, tap the 4 wall corners, choose a colour."))
+        gap(page)
+        val c = card()
+        val view = PhotoPaintView(this)
+        manualPaintView = view
+        c.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(380)))
+        val status = txt("First pick a photo.", 15f, muted)
+        c.addView(status)
+        val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        paintColors.forEach { (name, hex) ->
+            val swatch = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL; setColor(Color.parseColor(hex))
+                    setStroke(dp(2), slate)
+                }
+                setOnClickListener {
+                    view.paintColor = Color.parseColor(hex); view.colorName = name
+                    status.text = "$name selected."
+                    view.invalidate()
+                }
+            }
+            colorRow.addView(swatch, LinearLayout.LayoutParams(dp(46), dp(46))
+                .apply { setMargins(dp(5), dp(8), dp(5), dp(8)) })
+        }
+        c.addView(HorizontalScrollView(this).apply { addView(colorRow) })
+        c.addView(row(
+            btn("Pick photo", true) {
+                val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+                startActivityForResult(Intent.createChooser(intent, "Pick room photo"), 20)
+                status.text = "After picking, tap the 4 wall corners in order."
+            },
+            btn("Undo corner") { view.undo(); view.invalidate() },
+            btn("Clear") { view.clearCorners(); view.invalidate() }
+        ))
+        c.addView(btn("Save preview") {
+            val path = view.saveComposite(store.photoDir)
+            askTitle("Paint on photo: ${view.colorName}") { title ->
+                store.add("paint", title, "${view.colorName} preview on photo.", path)
+            }
+        })
+        page.addView(c)
+        setScreen(ScrollView(this).apply { addView(page); setBackgroundColor(bg) })
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(code: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(code, resultCode, data)
+        if (code == 20 && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            runCatching {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val bitmap = BitmapFactory.decodeStream(input)
+                    if (bitmap != null) {
+                        val scale = min(1f, 1600f / max(bitmap.width, bitmap.height))
+                        val scaled = if (scale < 1f) Bitmap.createScaledBitmap(
+                            bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
+                        else bitmap
+                        manualPaintView?.setBitmap(scaled)
+                        toast("Photo ready. Tap the 4 wall corners.")
+                    }
+                }
+            }.onFailure { toast("Could not open that photo.") }
+        }
+    }
+
 }
 /** Top-view 2D room plan for manual mode. */
 class RoomPlanView(
@@ -660,3 +821,84 @@ class RoomPlanView(
     }
 }
 
+/** Photo paint preview: tap 4 corners, translucent colour keeps photo light/texture. */
+class PhotoPaintView(context: android.content.Context) : View(context) {
+    private var bitmap: Bitmap? = null
+    private val corners = mutableListOf<Pair<Float, Float>>() // normalised 0..1 in bitmap space
+    var paintColor: Int = Color.parseColor("#A8C8E0")
+    var colorName: String = "Sky Blue"
+
+    fun setBitmap(b: Bitmap) { bitmap = b; corners.clear(); invalidate() }
+    fun undo() { if (corners.isNotEmpty()) corners.removeAt(corners.size - 1) }
+    fun clearCorners() { corners.clear() }
+
+    private fun imageRect(): RectF? {
+        val b = bitmap ?: return null
+        val scale = min(width.toFloat() / b.width, height.toFloat() / b.height)
+        val w = b.width * scale; val h = b.height * scale
+        return RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_UP) {
+            val rect = imageRect() ?: return true
+            if (corners.size < 4 && rect.contains(event.x, event.y)) {
+                corners.add(((event.x - rect.left) / rect.width()) to ((event.y - rect.top) / rect.height()))
+                invalidate()
+            }
+        }
+        return true
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val bgPaint = Paint().apply { color = Color.parseColor("#EEF4F7") }
+        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), 24f, 24f, bgPaint)
+        val b = bitmap; val rect = imageRect()
+        if (b == null || rect == null) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#5B7183"); textSize = 34f; textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("Pick a room photo", width / 2f, height / 2f, p)
+            return
+        }
+        canvas.drawBitmap(b, null, rect, Paint(Paint.FILTER_BITMAP_FLAG))
+        if (corners.size >= 3) {
+            val path = Path()
+            corners.forEachIndexed { i, (nx, ny) ->
+                val x = rect.left + nx * rect.width(); val y = rect.top + ny * rect.height()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = paintColor; alpha = 140; style = Paint.Style.FILL
+            })
+        }
+        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E8873A") }
+        corners.forEach { (nx, ny) ->
+            canvas.drawCircle(rect.left + nx * rect.width(), rect.top + ny * rect.height(), 14f, dot)
+        }
+    }
+
+    fun saveComposite(dir: File): String? {
+        val b = bitmap ?: return null
+        val out = b.copy(Bitmap.Config.ARGB_8888, true)
+        val canvas = Canvas(out)
+        if (corners.size >= 3) {
+            val path = Path()
+            corners.forEachIndexed { i, (nx, ny) ->
+                val x = nx * out.width; val y = ny * out.height
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = paintColor; alpha = 140; style = Paint.Style.FILL
+            })
+        }
+        val file = File(dir, "paint-${System.currentTimeMillis()}.jpg")
+        return runCatching {
+            FileOutputStream(file).use { out.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            file.absolutePath
+        }.getOrNull()
+    }
+}
