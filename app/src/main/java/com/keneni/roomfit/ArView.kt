@@ -14,6 +14,7 @@ import com.google.ar.core.Config
 import com.google.ar.core.Coordinates2d
 import com.google.ar.core.DepthPoint
 import com.google.ar.core.Frame
+import com.google.ar.core.InstantPlacementPoint
 import com.google.ar.core.Plane
 import com.google.ar.core.Point
 import com.google.ar.core.Session
@@ -40,6 +41,7 @@ data class ArScene(
 )
 
 interface ArListener {
+    fun onArTapReceived() {}
     fun onArHit(point: Vec3, hitType: String, planeType: String)
     fun onArMiss(message: String)
     fun onArStatus(status: String, tracking: Boolean)
@@ -147,7 +149,8 @@ class ArView(context: Context, private val listener: ArListener) :
         session = null
     }
 
-    fun queueTap(x: Float, y: Float) { taps.add(x to y) }
+    fun queueTap(x: Float, y: Float) { taps.add(x to y); listener.onArTapReceived() }
+    fun queueCenterTap() { queueTap(viewportW / 2f, viewportH / 2f) }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0.05f, 0.08f, 0.10f, 1f)
@@ -176,6 +179,8 @@ class ArView(context: Context, private val listener: ArListener) :
         if (closed) return
         try {
             if (cameraTextureId != 0) s.setCameraTextureName(cameraTextureId)
+            val rotation = (context as? Activity)?.windowManager?.defaultDisplay?.rotation ?: Surface.ROTATION_0
+            s.setDisplayGeometry(rotation, viewportW, viewportH)
             val frame = s.update()
             drawBackground(frame)
             processTaps(frame)
@@ -222,12 +227,13 @@ class ArView(context: Context, private val listener: ArListener) :
                 continue
             }
             val hits = runCatching { frame.hitTest(tap.first, tap.second) }.getOrElse { emptyList() }
-            // Prefer real surfaces. Instant placement is a guess, so it is never
-            // used for a measurement.
+            // Prefer real surfaces. Instant placement is only a last resort so
+            // a tap always gives feedback; it is labelled estimated/weak.
             val hit = hits.firstOrNull { it.trackable is Plane && (it.trackable as Plane).isPoseInPolygon(it.hitPose) }
                 ?: hits.firstOrNull { it.trackable is DepthPoint }
                 ?: hits.firstOrNull { it.trackable is Plane }
                 ?: hits.firstOrNull { it.trackable is Point }
+                ?: hits.firstOrNull { it.trackable is InstantPlacementPoint }
             if (hit == null) {
                 main.post { listener.onArMiss("No surface there yet. Point at the floor or wall and move slowly, then tap again.") }
                 continue
@@ -239,6 +245,7 @@ class ArView(context: Context, private val listener: ArListener) :
             val (type, planeType) = when (val t = hit.trackable) {
                 is Plane -> "surface" to t.type.name
                 is DepthPoint -> "depth" to ""
+                is InstantPlacementPoint -> "estimated point" to ""
                 else -> "feature point" to ""
             }
             main.post { listener.onArHit(point, type, planeType) }

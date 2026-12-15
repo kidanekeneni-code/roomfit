@@ -285,8 +285,15 @@ class MainActivity : Activity() {
         lateinit var statusView: TextView
         lateinit var resultView: TextView
         val listener = object : ArListener {
+            override fun onArTapReceived() {
+                statusView.text = "Tap received — checking surface…"
+            }
             override fun onArHit(point: Vec3, hitType: String, planeType: String) = onHit(point, hitType, planeType)
-            override fun onArMiss(message: String) { statusView.text = message }
+            override fun onArMiss(message: String) {
+                statusView.text = message
+                resultView.text = "No surface yet\nMove phone slowly,\nthen tap again"
+                resultView.textSize = 24f
+            }
             override fun onArStatus(status: String, tracking: Boolean) {
                 statusView.text = status; onStatus(status, tracking)
             }
@@ -334,6 +341,14 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
             .apply { setMargins(dp(12), 0, dp(12), dp(12)) })
 
+        val reticle = txt("◎", 54f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            setShadowLayer(8f, 0f, 2f, Color.BLACK)
+        }
+        frame.addView(reticle, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER))
+        bottom.addView(btn("◎  Place point at centre", true) { ar.queueCenterTap() }, 0)
         setScreen(frame)
         currentAr = ar
         if (!ar.startAr(this)) {
@@ -400,6 +415,7 @@ class MainActivity : Activity() {
                 else -> {
                     val d = Geometry.distance(points[points.size - 2], points.last())
                     when {
+                        hitType == "estimated point" -> "Quality: Weak — estimated point. Move slowly until a real surface is found, then measure again."
                         hitType == "feature point" -> "Quality: Fair — weak surface. Measure again to check."
                         d < 0.3 || d > 5.0 -> "Quality: Weak — very short or long. Measure again to check."
                         else -> "Quality: Good — still measure twice for a bed."
