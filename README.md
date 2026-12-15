@@ -31,7 +31,7 @@ floor to place it again.
 
 ## Device
 
-Built for Samsung Galaxy A17. Galaxy A17 5G is on Google's ARCore supported
+Built for many Android phones. First test phone: Samsung Galaxy A17. Galaxy A17 5G is on Google's ARCore supported
 list with Depth API support; the 4G variant is not confirmed. The app checks
 ARCore and Depth API on the real phone and falls back to manual mode.
 Depth API is optional — basic measurement does not require it.

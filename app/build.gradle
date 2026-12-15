@@ -1,0 +1,30 @@
+apply plugin: "com.android.application"
+
+android {
+    namespace "com.keneni.roomfit"
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.keneni.roomfit"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "0.1.0-phase0"
+    }
+    buildTypes { release { minifyEnabled false } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.2.10"
+    implementation "com.google.ar:core:1.47.0"
+    testImplementation "junit:junit:4.13.2"
+}
+
+configurations.all {
+    resolutionStrategy {
+        force "androidx.annotation:annotation:1.8.1"
+    }
+}

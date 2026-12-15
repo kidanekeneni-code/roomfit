@@ -1,0 +1,15 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies {
+        classpath "com.android.tools.build:gradle:9.4.1"
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10"
+    }
+}
+allprojects {
+    repositories {
+        // Local copy is only a build-machine fallback when Google Maven
+        // cannot be reached; on GitHub the same version comes from google().
+        maven { url = uri("$rootDir/local-maven") }
+        google(); mavenCentral()
+    }
+}
