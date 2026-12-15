@@ -195,7 +195,7 @@ class MainActivity : Activity() {
             background = rounded(slate, 32); elevation = dp(4).toFloat()
             setPadding(dp(24), dp(16), dp(24), dp(16))
         }
-        hero.addView(txt("5", 64f, Color.WHITE))
+        hero.addView(txt("6", 64f, Color.WHITE))
         val heroText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, 0, 0)
         }
