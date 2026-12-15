@@ -243,6 +243,7 @@ class MainActivity : Activity() {
         }
         tool("💾  Saved", "Saved items come in Phase 7.", false) { showPlaceholder("Saved", 7) }
 
+        tool("✋  Manual Tools (no AR)", "2D plan, photo paint, reference-object estimate.", false) { showReferenceMeasure() }
         val unitCard = card()
         unitCard.addView(txt("Measurement unit", 15f, ink, true))
         unitCard.addView(row(
@@ -261,6 +262,34 @@ class MainActivity : Activity() {
         setScreen(scroll, home = true)
     }
 
+    private fun showReferenceMeasure() {
+        val page = column()
+        page.addView(header("Manual Tools", "No AR needed. Works on phones without ARCore."))
+        gap(page)
+        val c = card()
+        c.addView(txt("Reference-object estimate", 20f, slate, true))
+        c.addView(txt("Put a known object in the photo, for example A4 paper long side 29.7 cm. Measure both sizes on the photo in the same units. Estimate only, not an AR measurement.", 14f, muted))
+        val (refBox, refField) = input("Reference real length (cm)", "29.7")
+        val (refSizeBox, refSizeField) = input("Reference size on photo", "10")
+        val (objBox, objField) = input("Object size on photo", "20")
+        c.addView(refBox); c.addView(row(refSizeBox, objBox))
+        val result = txt("Tap Estimate.", 18f, slate, true)
+        c.addView(btn("Estimate", true) {
+            val ref = refField.text.toString().toDoubleOrNull()
+            val rs = refSizeField.text.toString().toDoubleOrNull()
+            val os = objField.text.toString().toDoubleOrNull()
+            result.text = if (ref == null || rs == null || os == null || rs <= 0)
+                "Enter numbers above zero."
+            else "Estimate: ${fmt(ref * os / rs / 100.0)}\nCheck with a real tape if you can."
+        })
+        c.addView(result)
+        c.addView(row(
+            btn("2D bed plan") { showBedManual(store.roomLength, store.roomWidth, 2.0, 1.6) },
+            btn("Paint on photo") { showPaintManual() }
+        ))
+        page.addView(c)
+        setScreen(ScrollView(this).apply { addView(page); setBackgroundColor(bg) })
+    }
 
     private fun showPlaceholder(title: String, phase: Int) {
         val page = column()
