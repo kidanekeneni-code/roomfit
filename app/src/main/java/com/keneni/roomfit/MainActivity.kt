@@ -195,7 +195,7 @@ class MainActivity : Activity() {
             background = rounded(slate, 32); elevation = dp(4).toFloat()
             setPadding(dp(24), dp(16), dp(24), dp(16))
         }
-        hero.addView(txt("1", 64f, Color.WHITE))
+        hero.addView(txt("2", 64f, Color.WHITE))
         val heroText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, 0, 0)
         }
@@ -234,7 +234,7 @@ class MainActivity : Activity() {
             page.addView(c); gap(page, 12)
         }
         tool("📏  Measure", "Tap two points with the camera. See the distance.", true) {
-            showPlaceholder("Measure", 2)
+            withCamera { showMeasure() }
         }
         tool("🛏  Bed / Furniture Fit", "Will it fit in the corner? See space left.", false) { showPlaceholder("Bed / Furniture Fit", 4) }
         tool("🎨  Paint Colour", "Live camera wall preview, or use a photo.", false) {
@@ -271,4 +271,179 @@ class MainActivity : Activity() {
         page.addView(c)
         setScreen(ScrollView(this).apply { addView(page); setBackgroundColor(bg) })
     }
+    // ---------- AR scaffold ----------
+    private class ArUi(
+        val frame: FrameLayout, val ar: ArView,
+        val status: TextView, val result: TextView, val controls: LinearLayout
+    )
+
+    private fun arScaffold(
+        title: String,
+        onHit: (Vec3, String, String) -> Unit,
+        onStatus: (String, Boolean) -> Unit = { _, _ -> }
+    ): ArUi {
+        lateinit var statusView: TextView
+        lateinit var resultView: TextView
+        val listener = object : ArListener {
+            override fun onArHit(point: Vec3, hitType: String, planeType: String) = onHit(point, hitType, planeType)
+            override fun onArMiss(message: String) { statusView.text = message }
+            override fun onArStatus(status: String, tracking: Boolean) {
+                statusView.text = status; onStatus(status, tracking)
+            }
+            override fun onArError(message: String) {
+                statusView.text = message
+                resultView.text = "Manual mode"
+            }
+            override fun onDepthChecked(supported: Boolean) {
+                store.depthKnown = if (supported) "supported ✓" else "not supported (basic AR still works)"
+            }
+        }
+        val ar = ArView(this, listener)
+        ar.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_UP) ar.queueTap(event.x, event.y)
+            true
+        }
+        val frame = FrameLayout(this)
+        frame.addView(ar, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(8))
+        }
+        top.addView(btn("← Home") { showHome() })
+        top.addView(txt("  $title", 20f, Color.WHITE, true).apply {
+            setShadowLayer(6f, 0f, 2f, Color.BLACK)
+        })
+        frame.addView(top, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Color.argb(242, 255, 255, 255), 28)
+            elevation = dp(6).toFloat()
+            setPadding(dp(18), dp(14), dp(18), dp(16))
+        }
+        statusView = txt("Starting camera… move the phone slowly.", 14f, muted)
+        resultView = txt("—", 34f, slate, true)
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        bottom.addView(statusView)
+        bottom.addView(resultView)
+        bottom.addView(controls)
+        frame.addView(bottom, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+            .apply { setMargins(dp(12), 0, dp(12), dp(12)) })
+
+        setScreen(frame)
+        currentAr = ar
+        if (!ar.startAr(this)) {
+            statusView.text = "AR is not available here. Use the manual tools below or go back Home."
+        }
+        return ArUi(frame, ar, statusView, resultView, controls)
+    }
+
+    private fun captureArPhoto(ar: ArView, done: (String?) -> Unit) {
+        if (ar.width == 0 || ar.height == 0) { done(null); return }
+        val bitmap = Bitmap.createBitmap(ar.width, ar.height, Bitmap.Config.ARGB_8888)
+        PixelCopy.request(ar, bitmap, { result ->
+            if (result == PixelCopy.SUCCESS) {
+                val file = File(store.photoDir, "roomfit-${System.currentTimeMillis()}.jpg")
+                runCatching {
+                    FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                }
+                done(if (file.exists()) file.absolutePath else null)
+            } else done(null)
+        }, Handler(Looper.getMainLooper()))
+    }
+
+    private fun askTitle(defaultTitle: String, save: (String) -> Unit) {
+        val field = EditText(this).apply { setText(defaultTitle); selectAll() }
+        AlertDialog.Builder(this)
+            .setTitle("Save on this phone")
+            .setView(field)
+            .setPositiveButton("Save") { _, _ ->
+                save(field.text.toString().ifBlank { defaultTitle })
+                toast("Saved ✓")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ---------- measure ----------
+    private fun showMeasure() {
+        val points = mutableListOf<Vec3>()
+        var lastHitType = ""
+        lateinit var ui: ArUi
+        fun refresh() {
+            val lines = points.zipWithNext { a, b -> a to b }
+            ui.ar.scene = ArScene(points = points.toList(), lines = lines)
+            ui.result.text = when {
+                points.isEmpty() -> "Tap point 1"
+                points.size == 1 -> "Tap point 2"
+                else -> {
+                    val total = Geometry.polylineLength(points)
+                    val a = points[points.size - 2]; val b = points.last()
+                    val seg = Geometry.distance(a, b)
+                    val floor = Geometry.horizontalDistance(a, b)
+                    val height = abs(a.y - b.y).toDouble()
+                    if (points.size == 2)
+                        "${fmt(seg)}\nFloor ${fmt(floor)} · Height diff ${fmt(height)}"
+                    else "Total ${fmt(total)}\nLast part ${fmt(seg)}"
+                }
+            }
+            ui.result.textSize = if (points.size >= 2) 26f else 34f
+        }
+        ui = arScaffold("Measure", onHit = { point, hitType, _ ->
+            points.add(point); lastHitType = hitType
+            val quality = when {
+                points.size < 2 -> "Point ${points.size} set ($hitType). Tap the next point."
+                else -> {
+                    val d = Geometry.distance(points[points.size - 2], points.last())
+                    when {
+                        hitType == "feature point" -> "Quality: Fair — weak surface. Measure again to check."
+                        d < 0.3 || d > 5.0 -> "Quality: Weak — very short or long. Measure again to check."
+                        else -> "Quality: Good — still measure twice for a bed."
+                    }
+                }
+            }
+            ui.status.text = quality
+            refresh()
+        })
+        ui.controls.addView(row(
+            btn("Undo") { if (points.isNotEmpty()) points.removeAt(points.size - 1); refresh() },
+            btn("Clear") { points.clear(); refresh() },
+            btn("Save", true) {
+                if (points.size < 2) { toast("Tap two points first."); return@btn }
+                val total = Geometry.polylineLength(points)
+                askTitle("Measurement ${fmt(total)}") { title ->
+                    store.add("measure", title,
+                        "Distance ${fmt(total)} · ${points.size} points · last hit: $lastHitType · " +
+                        "Phone-camera estimate, not laser accuracy.")
+                }
+            },
+            btn("Photo") {
+                if (points.size < 2) { toast("Tap two points first."); return@btn }
+                val total = Geometry.polylineLength(points)
+                captureArPhoto(ui.ar) { path ->
+                    askTitle("Measurement photo ${fmt(total)}") { title ->
+                        store.add("measure", title, "Distance ${fmt(total)} with photo.", path)
+                    }
+                }
+            }
+        ))
+        ui.controls.addView(row(
+            btn("Use as room length") {
+                if (points.size < 2) { toast("Tap two points first."); return@btn }
+                store.roomLength = Geometry.horizontalDistance(points[points.size - 2], points.last())
+                toast("Room length saved: ${fmt(store.roomLength)}")
+            },
+            btn("Use as room width") {
+                if (points.size < 2) { toast("Tap two points first."); return@btn }
+                store.roomWidth = Geometry.horizontalDistance(points[points.size - 2], points.last())
+                toast("Room width saved: ${fmt(store.roomWidth)}")
+            }
+        ))
+        refresh()
+    }
+
 }
