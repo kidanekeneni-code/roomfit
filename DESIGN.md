@@ -23,6 +23,9 @@ Reference: `design-reference-keneni-2026-12-15.jpg` (given by Keneni in RoomFit 
 - No fake text from reference picture. Real labels only.
 
 ## Status
-- ChatGPT plan still running when design was given.
-- Do not build until plan is back and Keneni confirms name / build.
-- Then: create GitHub repo, push phase by phase, screenshot for approval before push of redesign look.
+- Keneni re-sent this exact reference on 2026-12-15 and said: use this design.
+- Use it for every RoomFit screen, phase by phase. Keep features per phase;
+  design does not add features early.
+- Phase 0 home uses it: icy blue-grey gradient, slate circle icon, thin title,
+  deep slate card with big thin phase number, white soft cards, pill buttons,
+  light rounded bottom bar.

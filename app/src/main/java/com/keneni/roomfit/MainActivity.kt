@@ -77,6 +77,13 @@ class MainActivity : Activity() {
         background = rounded(Color.WHITE, 28); elevation = dp(3).toFloat()
         setPadding(dp(20), dp(18), dp(20), dp(18))
     }
+    private fun icyBackground() = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(Color.parseColor("#E4EEF4"), Color.parseColor("#CBDCE8")))
+    private fun thinTxt(text: String, size: Float, color: Int) = TextView(this).apply {
+        this.text = text; textSize = size; setTextColor(color)
+        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+    }
     private fun gap(parent: LinearLayout, h: Int = 14) =
         parent.addView(View(this), LinearLayout.LayoutParams(1, dp(h)))
 
@@ -116,18 +123,48 @@ class MainActivity : Activity() {
         arView?.closeAr(); arView = null; onHome = true
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(36), dp(20), dp(28)); setBackgroundColor(bg)
+            setPadding(dp(20), dp(40), dp(20), dp(110))
         }
-        page.addView(txt("RoomFit", 38f, slate, true))
-        page.addView(txt("Phase 0 — Device check", 20f, slate, true))
-        page.addView(txt(
+        // Header: small icon in a slate circle, thin title, small clean label.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(txt("📏", 22f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(slate)
+            }
+        }, LinearLayout.LayoutParams(dp(56), dp(56)))
+        val titles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0)
+        }
+        titles.addView(thinTxt("RoomFit", 36f, slate))
+        titles.addView(txt("PHASE 0 · DEVICE CHECK", 12f, muted, true))
+        header.addView(titles)
+        page.addView(header)
+        gap(page, 20)
+        // Deep slate card with a big thin number, like the reference.
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = rounded(slate, 32); elevation = dp(4).toFloat()
+            setPadding(dp(24), dp(20), dp(24), dp(20))
+        }
+        hero.addView(thinTxt("0", 84f, Color.WHITE))
+        val heroText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), 0, 0, 0)
+        }
+        heroText.addView(txt("Device check", 22f, Color.WHITE, true))
+        heroText.addView(txt(
             "For many Android phones, not only Samsung. " +
-            "This phase only checks what this phone can do.", 15f, muted))
-        gap(page, 18)
+            "This phase only checks what this phone can do.",
+            14f, Color.parseColor("#C9DCE8")))
+        hero.addView(heroText)
+        page.addView(hero)
+        gap(page, 16)
         val c = card()
-        c.addView(txt("This phone", 13f, muted, true))
+        c.addView(txt("THIS PHONE", 12f, muted, true))
         c.addView(txt(deviceReport(), 16f, ink))
-        page.addView(c); gap(page)
+        page.addView(c); gap(page, 16)
         page.addView(btn("▶  Start AR test", true) {
             if (hasCamera()) showArTest()
             else requestPermissions(arrayOf(Manifest.permission.CAMERA), 10)
@@ -141,19 +178,56 @@ class MainActivity : Activity() {
             }
             startActivity(Intent.createChooser(intent, "Send report"))
         })
-        gap(page)
+        gap(page, 16)
         val how = card()
-        how.addView(txt("How to test", 17f, slate, true))
+        how.addView(txt("HOW TO TEST", 12f, muted, true))
         how.addView(txt(
             "1. Tap Start AR test and allow camera.\n" +
             "2. Move phone slowly. Point at floor, then wall.\n" +
-            "3. Read the bottom card: floor surfaces and wall surfaces.\n" +
+            "3. Read the bottom card: floor and wall surfaces.\n" +
             "4. Tap the floor. A marker should appear.\n" +
             "5. Tap the wall. A marker should appear.\n" +
-            "6. Come back and send me a screenshot of this screen.",
+            "6. Come back and send me a screenshot.",
             15f, ink))
         page.addView(how)
-        setContentView(ScrollView(this).apply { addView(page); setBackgroundColor(bg) })
+        // Light rounded bottom bar, simple icons, like the reference.
+        val frame = FrameLayout(this).apply { background = icyBackground() }
+        frame.addView(ScrollView(this).apply { addView(page) },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT))
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            background = rounded(Color.argb(245, 255, 255, 255), 50)
+            elevation = dp(6).toFloat(); setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        fun barItem(icon: String, label: String, action: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                isClickable = true; setOnClickListener { action() }
+                setPadding(dp(18), dp(4), dp(18), dp(4))
+            }
+            item.addView(txt(icon, 20f, slate).apply { gravity = Gravity.CENTER })
+            item.addView(txt(label, 11f, muted, true).apply { gravity = Gravity.CENTER })
+            bar.addView(item)
+        }
+        barItem("⌂", "Home") { showHome() }
+        barItem("◎", "AR Test") {
+            if (hasCamera()) showArTest()
+            else requestPermissions(arrayOf(Manifest.permission.CAMERA), 10)
+        }
+        barItem("▤", "Report") {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "RoomFit Phase 0 device report")
+                putExtra(Intent.EXTRA_TEXT, deviceReport())
+            }
+            startActivity(Intent.createChooser(intent, "Send report"))
+        }
+        frame.addView(bar, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            .apply { setMargins(dp(16), 0, dp(16), dp(18)) })
+        setContentView(frame)
     }
 
     private fun hasCamera() =
