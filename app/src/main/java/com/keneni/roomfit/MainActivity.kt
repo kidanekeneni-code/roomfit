@@ -195,7 +195,7 @@ class MainActivity : Activity() {
             background = rounded(slate, 32); elevation = dp(4).toFloat()
             setPadding(dp(24), dp(16), dp(24), dp(16))
         }
-        hero.addView(txt("2", 64f, Color.WHITE))
+        hero.addView(txt("3", 64f, Color.WHITE))
         val heroText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, 0, 0)
         }
@@ -219,6 +219,7 @@ class MainActivity : Activity() {
         device.addView(txt(arText, 15f, slateSoft))
         device.addView(txt("Depth API: ${store.depthKnown}", 15f, slateSoft))
         device.addView(txt("Offline · No account · Everything saved on this phone", 13f, muted))
+        device.addView(txt("Room size saved: ${fmt(store.roomLength)} × ${fmt(store.roomWidth)}", 14f, slateSoft))
         page.addView(device)
         gap(page)
 
