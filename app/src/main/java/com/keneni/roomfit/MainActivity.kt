@@ -195,7 +195,7 @@ class MainActivity : Activity() {
             background = rounded(slate, 32); elevation = dp(4).toFloat()
             setPadding(dp(24), dp(16), dp(24), dp(16))
         }
-        hero.addView(txt("6", 64f, Color.WHITE))
+        hero.addView(txt("7", 64f, Color.WHITE))
         val heroText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, 0, 0)
         }
@@ -241,7 +241,7 @@ class MainActivity : Activity() {
         tool("🎨  Paint Colour", "Live camera wall preview, or use a photo.", false) {
             withCamera { showPaintAr() }
         }
-        tool("💾  Saved", "Saved items come in Phase 7.", false) { showPlaceholder("Saved", 7) }
+        tool("💾  Saved", "${store.items().size} saved item(s) on this phone.", false) { showSaved() }
 
         tool("✋  Manual Tools (no AR)", "2D plan, photo paint, reference-object estimate.", false) { showReferenceMeasure() }
         val unitCard = card()
@@ -807,6 +807,50 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---------- saved ----------
+    private fun showSaved() {
+        val page = column()
+        page.addView(header("Saved", "Stored only on this phone. Tap an item to see it."))
+        gap(page)
+        val items = store.items()
+        if (items.isEmpty()) {
+            val c = card()
+            c.addView(txt("Nothing saved yet.", 18f, slate, true))
+            c.addView(txt("Measure a room, check a bed, or preview paint, then tap Save.", 15f, muted))
+            page.addView(c)
+        }
+        val dateFmt = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault())
+        items.forEach { item ->
+            val c = card()
+            c.isClickable = true
+            c.addView(txt(when (item.type) {
+                "measure" -> "📏 Measurement"; "fit" -> "🛏 Fit check"; "paint" -> "🎨 Paint"
+                else -> item.type
+            }, 13f, muted, true))
+            c.addView(txt(item.title, 20f, ink, true))
+            c.addView(txt(dateFmt.format(Date(item.createdAt)), 13f, muted))
+            item.photoPath?.let { path ->
+                val bmp = runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+                if (bmp != null) c.addView(ImageView(this).apply {
+                    setImageBitmap(bmp); scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = rounded(cardWhite, 18); clipToOutline = true
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(180))
+                    .apply { setMargins(0, dp(10), 0, dp(4)) })
+            }
+            c.setOnClickListener {
+                AlertDialog.Builder(this)
+                    .setTitle(item.title)
+                    .setMessage(item.detail + "\n\n" + dateFmt.format(Date(item.createdAt)))
+                    .setPositiveButton("Close", null)
+                    .setNegativeButton("Delete") { _, _ ->
+                        store.delete(item.id); toast("Deleted."); showSaved()
+                    }
+                    .show()
+            }
+            page.addView(c); gap(page, 12)
+        }
+        setScreen(ScrollView(this).apply { addView(page); setBackgroundColor(bg) })
+    }
 }
 /** Top-view 2D room plan for manual mode. */
 class RoomPlanView(
