@@ -24,5 +24,5 @@ $0, offline, no account.
 
 ## Status
 
-- Phase 0: verification app built, waiting for Keneni's A17 test result.
-- Phases 1–9: not started.
+- Phases 0–7: built, tested by build + unit tests, committed and pushed phase by phase.
+- Phase 8: QA in progress. Phase 9: final APK.

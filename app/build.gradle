@@ -7,8 +7,8 @@ android {
         applicationId "com.keneni.roomfit"
         minSdk 24
         targetSdk 35
-        versionCode 11
-        versionName "0.8.0-phase7"
+        versionCode 12
+        versionName "0.9.0-phase8"
     }
     buildTypes { release { minifyEnabled false } }
     compileOptions {

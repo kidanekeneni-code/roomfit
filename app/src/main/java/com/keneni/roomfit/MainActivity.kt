@@ -195,7 +195,7 @@ class MainActivity : Activity() {
             background = rounded(slate, 32); elevation = dp(4).toFloat()
             setPadding(dp(24), dp(16), dp(24), dp(16))
         }
-        hero.addView(txt("7", 64f, Color.WHITE))
+        hero.addView(txt("8", 64f, Color.WHITE))
         val heroText = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, 0, 0)
         }
@@ -388,7 +388,7 @@ class MainActivity : Activity() {
     }
 
     private fun captureArPhoto(ar: ArView, done: (String?) -> Unit) {
-        if (ar.width == 0 || ar.height == 0) { done(null); return }
+        if (Build.VERSION.SDK_INT < 26 || ar.width == 0 || ar.height == 0) { done(null); return }
         val bitmap = Bitmap.createBitmap(ar.width, ar.height, Bitmap.Config.ARGB_8888)
         PixelCopy.request(ar, bitmap, { result ->
             if (result == PixelCopy.SUCCESS) {
