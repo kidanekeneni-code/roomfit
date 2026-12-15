@@ -24,5 +24,5 @@ $0, offline, no account.
 
 ## Status
 
-- Phases 0–7: built, tested by build + unit tests, committed and pushed phase by phase.
-- Phase 8: QA in progress. Phase 9: final APK.
+- Phases 0–9: built, tested by build + unit tests, committed, tagged and pushed phase by phase.
+- Final APK v1.0.0 delivered. Real-phone AR accuracy still needs Keneni's A17 check; tap feedback and centre place-point were added after his Phase 0 report.
